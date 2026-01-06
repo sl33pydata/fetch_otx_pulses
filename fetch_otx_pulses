@@ -1,0 +1,56 @@
+    import requests
+    from datetime import datetime, timedelta, timezone
+    import phantom.rules as phantom
+
+    phantom.debug("Starting fetch_otx_pulses CF")
+
+    api_key = "API_KEY"  # Replace with real key
+    modified_since = kwargs.get("modified_since") or (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    page_size = kwargs.get("page_size", 50)
+
+    if not api_key:
+        return {"success": False, "error": "API key not set"}
+
+    headers = {
+        "X-OTX-API-KEY": api_key,
+        "Accept": "application/json"
+    }
+
+    base_url = "https://otx.alienvault.com/api/v1/pulses/subscribed"
+    params = {"modified_since": modified_since, "page": 1, "limit": page_size}
+
+    all_pulses = []
+
+    try:
+        while True:
+            phantom.debug(f"Fetching OTX pulses page {params['page']}")
+            resp = requests.get(base_url, headers=headers, params=params, timeout=30)
+
+            if resp.status_code != 200:
+                return {
+                    "success": False,
+                    "error": f"OTX API returned HTTP {resp.status_code}",
+                    "body": resp.text
+                }
+
+            data = resp.json()
+            pulses = data.get("results", [])
+            all_pulses.extend(pulses)
+
+            # Pagination
+            if data.get("next"):
+                params["page"] += 1
+                continue
+            break
+
+        phantom.debug(f"Fetched {len(all_pulses)} pulses since {modified_since}")
+
+        # Return for playbook mapping
+        return {
+            "success": True,
+            "all_pulses": all_pulses
+        }
+
+    except Exception as e:
+        phantom.debug(f"Error fetching OTX pulses: {str(e)}")
+        return {"success": False, "error": str(e), "all_pulses": []}
